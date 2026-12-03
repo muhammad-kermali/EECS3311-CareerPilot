@@ -48,7 +48,7 @@ public final class TracingLLMClient implements LLMClient {
             throw e;
         } finally {
             long elapsed = Duration.ofNanos(System.nanoTime() - start).toMillis();
-            diagnostics.println("LLM attempt purpose=" + oneLine(request.purpose()) + " duration_ms=" + elapsed + " outcome=" + outcome);
+            diagnostics.println("LLM attempt purpose=" + oneLine(request.purpose()) + " duration_ms=" + elapsed + " waited_ms=" + EvalWaits.take() + " outcome=" + outcome);
             if (span != null) span.end();
         }
     }

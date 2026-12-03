@@ -36,14 +36,28 @@ public final class DeadlineLLMClient implements LLMClient {
                 return wrapped.generate(request.withTimeout(timeout));
             } catch (LLMException e) {
                 long afterAttempt = remainingNanos();
-                if (attempt == 0 && e.isRetryable() && afterAttempt >= RETRY_MIN_REMAINING_NANOS) continue;
+                if (attempt == 0 && e.isRetryable()) {
+                    long retryMillis = e.httpStatus() != null && e.httpStatus() == 429
+                            ? (e.retryDelay() == null ? 15_000 : e.retryDelay().toMillis()) : 0;
+                    long retryNanos = Duration.ofMillis(Math.max(0, retryMillis)).toNanos();
+                    if (afterAttempt >= retryNanos + RETRY_MIN_REMAINING_NANOS) {
+                        if (retryMillis > 0) {
+                            try { Thread.sleep(retryMillis); EvalWaits.add(retryMillis); }
+                            catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new LLMException("The model retry wait was interrupted.", false);
+                            }
+                        }
+                        continue;
+                    }
+                }
                 throw e;
             }
         }
         throw new LLMException("The model call failed after one retry.", false);
     }
 
-    private static long remainingNanos() {
+    static long remainingNanos() {
         Long deadline = DEADLINE.get();
         return deadline == null ? Long.MAX_VALUE : deadline - System.nanoTime();
     }

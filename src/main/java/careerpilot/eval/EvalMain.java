@@ -30,7 +30,11 @@ public final class EvalMain {
             LLMClient raw = config.hasApiKey()
                     ? new OpenAILLMAdapter(new ProviderClient(config.baseUrl(), config.apiKey(), Duration.ofSeconds(30)), config.model())
                     : new UnconfiguredLLMClient();
-            LLMClient traced = new TracingLLMClient(raw);
+            int maxCalls = 12;
+            String configuredMax = System.getenv("LLM_MAX_CALLS_PER_MINUTE");
+            if (configuredMax != null && !configuredMax.isBlank()) maxCalls = Integer.parseInt(configuredMax);
+            LLMClient limited = new RateLimitedLLMClient(raw, maxCalls);
+            LLMClient traced = new TracingLLMClient(limited);
             LLMClient bounded = new DeadlineLLMClient(traced, Duration.ofSeconds(30));
             CareerAssistantFacade facade = AppFactory.create(new JsonWorkspaceRepository(workspace, clock), bounded, clock, Duration.ofSeconds(90));
             EvalAssistant assistant = new EvalAssistant(facade, bounded);

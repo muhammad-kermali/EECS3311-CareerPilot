@@ -9,6 +9,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 
 /**
  * Adaptee: a raw HTTP client for an OpenAI-compatible API. It knows nothing about our request types.
@@ -77,8 +80,44 @@ public class ProviderClient {
             if (detail.length() > 200) detail = detail.substring(0, 200) + "...";
             if (apiKey != null && !apiKey.isEmpty()) detail = detail.replace(apiKey, "[redacted]");
             String hint = status == 401 ? " Check LLM_API_KEY in your .env file." : "";
-            throw new LLMException("AI service returned HTTP " + status + (detail.isBlank() ? "" : ": " + detail) + hint, retryable, status);
+            Duration retryDelay = status == 429 ? retryDelay(response, mapper) : null;
+            throw new LLMException("AI service returned HTTP " + status + (detail.isBlank() ? "" : ": " + detail) + hint, retryable, status, retryDelay);
         }
         return response.body();
+    }
+
+    private static Duration retryDelay(HttpResponse<String> response, ObjectMapper mapper) {
+        String header = response.headers().firstValue("Retry-After").orElse(null);
+        if (header != null) {
+            try { return Duration.ofMillis(Math.max(0, (long) (Double.parseDouble(header.trim()) * 1000))); }
+            catch (NumberFormatException ignored) {
+                try { return Duration.ofMillis(Math.max(0, ChronoUnit.MILLIS.between(ZonedDateTime.now(), ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME)))); }
+                catch (RuntimeException ignoredDate) { }
+            }
+        }
+        try {
+            JsonNode root = mapper.readTree(response.body());
+            if (root != null && root.isArray() && root.size() > 0) root = root.get(0);
+            JsonNode candidate = root == null ? null : root.path("error");
+            Duration found = retryDelayNode(candidate);
+            if (found != null) return found;
+            if (candidate != null && candidate.path("details").isArray()) {
+                for (JsonNode detail : candidate.path("details")) {
+                    found = retryDelayNode(detail);
+                    if (found != null) return found;
+                }
+            }
+        } catch (IOException ignored) { }
+        return null;
+    }
+
+    private static Duration retryDelayNode(JsonNode node) {
+        if (node == null) return null;
+        String value = node.path("retryDelay").asText("");
+        if (value.isBlank()) return null;
+        try {
+            if (value.endsWith("s")) return Duration.ofMillis((long) (Double.parseDouble(value.substring(0, value.length() - 1)) * 1000));
+            return Duration.ofMillis(Long.parseLong(value));
+        } catch (RuntimeException ignored) { return null; }
     }
 }
