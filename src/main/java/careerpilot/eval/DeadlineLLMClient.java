@@ -1,33 +1,50 @@
 package careerpilot.eval;
 
-import careerpilot.ai.*;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicLong;
+import careerpilot.ai.LLMClient;
+import careerpilot.ai.LLMException;
+import careerpilot.ai.LLMRequest;
+import careerpilot.ai.LLMResponse;
+import java.time.Duration;
 
-/** Bounds each model attempt by both the configured per-call cap and the current input deadline. */
+/** Passes each attempt's hard timeout into the synchronous provider call and enforces the input deadline. */
 public final class DeadlineLLMClient implements LLMClient {
-    private static final InheritableThreadLocal<Long> DEADLINE = new InheritableThreadLocal<>();
+    private static final ThreadLocal<Long> DEADLINE = new ThreadLocal<>();
+    private static final long RETRY_MIN_REMAINING_NANOS = Duration.ofSeconds(10).toNanos();
     private final LLMClient wrapped;
-    private final long callLimitMillis;
-    public DeadlineLLMClient(LLMClient wrapped, long callLimitMillis) { this.wrapped = wrapped; this.callLimitMillis = callLimitMillis; }
+    private final Duration callLimit;
+
+    public DeadlineLLMClient(LLMClient wrapped, long callLimitMillis) {
+        this(wrapped, Duration.ofMillis(callLimitMillis));
+    }
+
+    public DeadlineLLMClient(LLMClient wrapped, Duration callLimit) {
+        if (callLimit == null || callLimit.isZero() || callLimit.isNegative()) throw new IllegalArgumentException("callLimit must be positive");
+        this.wrapped = wrapped;
+        this.callLimit = callLimit.compareTo(Duration.ofSeconds(30)) > 0 ? Duration.ofSeconds(30) : callLimit;
+    }
+
     public static void beginInput(long deadlineNanos) { DEADLINE.set(deadlineNanos); }
     public static void endInput() { DEADLINE.remove(); }
     @Override public String modelName() { return wrapped.modelName(); }
+
     @Override public LLMResponse generate(LLMRequest request) {
-        long remaining = DEADLINE.get() == null ? callLimitMillis : TimeUnit.NANOSECONDS.toMillis(DEADLINE.get() - System.nanoTime());
-        long timeout = Math.min(callLimitMillis, remaining);
-        if (timeout <= 0) throw new LLMException("Input time limit reached; please try a shorter request.", false);
-        FutureTask<LLMResponse> task = new FutureTask<>(() -> wrapped.generate(request));
-        Thread worker = new Thread(task, "careerpilot-eval-model-call"); worker.setDaemon(true); worker.start();
-        try { return task.get(timeout, TimeUnit.MILLISECONDS); }
-        catch (TimeoutException e) { task.cancel(true); throw new LLMException("The model call timed out; please try again.", false); }
-        catch (InterruptedException e) { task.cancel(true); Thread.currentThread().interrupt(); throw new LLMException("The model call was interrupted.", false); }
-        catch (java.util.concurrent.ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof RuntimeException r) throw r;
-            throw new LLMException("The model call failed.", false);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long remaining = remainingNanos();
+            if (remaining <= 0) throw new LLMException("The input time limit was reached before the model call.", true);
+            Duration timeout = Duration.ofNanos(Math.min(callLimit.toNanos(), remaining));
+            try {
+                return wrapped.generate(request.withTimeout(timeout));
+            } catch (LLMException e) {
+                long afterAttempt = remainingNanos();
+                if (attempt == 0 && e.isRetryable() && afterAttempt >= RETRY_MIN_REMAINING_NANOS) continue;
+                throw e;
+            }
         }
+        throw new LLMException("The model call failed after one retry.", false);
+    }
+
+    private static long remainingNanos() {
+        Long deadline = DEADLINE.get();
+        return deadline == null ? Long.MAX_VALUE : deadline - System.nanoTime();
     }
 }

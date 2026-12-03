@@ -30,8 +30,17 @@ public class ProviderClient {
 
     /** POSTs a JSON body and returns the JSON response body. */
     public String post(String path, String jsonBody) {
+        return post(path, jsonBody, timeout);
+    }
+
+    /** POSTs with the current model attempt's timeout, falling back to the configured client limit. */
+    public String post(String path, String jsonBody, Duration perAttemptTimeout) {
+        Duration requestTimeout = perAttemptTimeout == null ? timeout : perAttemptTimeout;
+        if (requestTimeout.isZero() || requestTimeout.isNegative()) {
+            throw new LLMException("The AI service timed out before the request started", true);
+        }
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
-                .timeout(timeout)
+                .timeout(requestTimeout)
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + apiKey)
                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
@@ -41,16 +50,16 @@ public class ProviderClient {
         // could hang for minutes (seen with the Gemini free tier), so the whole call also gets a hard limit.
         java.util.concurrent.CompletableFuture<HttpResponse<String>> pending = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         try {
-            response = pending.get(timeout.toMillis() + 2000, java.util.concurrent.TimeUnit.MILLISECONDS);
+            response = pending.get(Math.max(1, requestTimeout.toMillis()), java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException e) {
             pending.cancel(true);
-            throw new LLMException("The AI service timed out after " + timeout.toSeconds() + " seconds", true);
+            throw new LLMException("The AI service timed out after " + requestTimeout.toSeconds() + " seconds", true);
         } catch (java.util.concurrent.ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof HttpTimeoutException) {
-                throw new LLMException("The AI service timed out after " + timeout.toSeconds() + " seconds", true);
+                throw new LLMException("The AI service timed out after " + requestTimeout.toSeconds() + " seconds", true);
             }
-            throw new LLMException("Could not reach the AI service (" + (cause == null ? "unknown error" : cause.getClass().getSimpleName()) + ")", true);
+            throw new LLMException("Could not reach the AI service (" + (cause == null ? "unknown error" : cause.getClass().getSimpleName()) + ")", false);
         } catch (InterruptedException e) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
@@ -66,8 +75,9 @@ public class ProviderClient {
             } catch (IOException ignored) { }
             boolean retryable = status == 429 || status >= 500;
             if (detail.length() > 200) detail = detail.substring(0, 200) + "...";
+            if (apiKey != null && !apiKey.isEmpty()) detail = detail.replace(apiKey, "[redacted]");
             String hint = status == 401 ? " Check LLM_API_KEY in your .env file." : "";
-            throw new LLMException("AI service returned HTTP " + status + (detail.isBlank() ? "" : ": " + detail) + hint, retryable);
+            throw new LLMException("AI service returned HTTP " + status + (detail.isBlank() ? "" : ": " + detail) + hint, retryable, status);
         }
         return response.body();
     }

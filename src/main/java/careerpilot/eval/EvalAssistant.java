@@ -4,16 +4,23 @@ import careerpilot.ai.*;
 import careerpilot.app.*;
 import careerpilot.common.CareerPilotException;
 import careerpilot.domain.Constraints;
+import careerpilot.domain.CandidateProfile;
 import careerpilot.domain.PreparationPlan;
 import careerpilot.service.PreparationPreview;
 import careerpilot.storage.JsonMapper;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Small evidence-minded chat assistant that exposes existing facade operations as tools. */
 final class EvalAssistant {
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = JsonMapper.get();
     private static final String SYSTEM = "You are CareerPilot, a job application assistant. Use tools for all CareerPilot data and actions. "
             + "Never invent experience, skills, dates, or numbers not present in the profile. Ask a concise question when required information is missing. "
+            + "For prepare_application, pass deadline, minutes, and preferences only when the user actually stated them in this conversation. Never infer or make up these values; when no deadline was stated, let CareerPilot use the saved job deadline. "
             + "Say plainly when the requested action is unsupported. Use saved profile P1 and job J1 when appropriate. "
             + "Only make a change when the user clearly asks for it. Use save_plan only after a clear save request. "
             + "Tailored resumes and cover letters remain preview-only; do not claim they were saved. Preparation plans are previews until save_plan succeeds. "
@@ -94,11 +101,14 @@ final class EvalAssistant {
                 req.with("plan", lastPlan).with("minutes", lastPlanConstraints.availableMinutes())
                         .with("deadline", lastPlanConstraints.deadline()).with("preferences", lastPlanConstraints.preferences());
             }
+            if (call.name().equals("prepare_application")) req = prepareRequest(args);
             FeatureResult result = facade.execute(req);
             if (!result.isOk() && result.error() != null && result.error().startsWith("Unexpected error (")) {
                 throw new UnexpectedEvaluationException(result.error());
             }
-            String json = result.isOk() ? JSON.writeValueAsString(Map.of("ok", true, "result", result.payload() == null ? "" : result.payload(), "warnings", result.warnings()))
+            Object payload = result.payload();
+            if (result.isOk() && call.name().equals("get_profile") && payload instanceof CandidateProfile profile) payload = profileForAssistant(profile);
+            String json = result.isOk() ? JSON.writeValueAsString(Map.of("ok", true, "result", payload == null ? "" : payload, "warnings", result.warnings()))
                     : JSON.writeValueAsString(Map.of("ok", false, "message", result.error()));
             if (call.name().equals("prepare_application") && result.isOk() && result.payload() instanceof PreparationPreview preview
                     && preview.plan() != null && preview.validation() != null && preview.validation().feasible()) {
@@ -172,6 +182,19 @@ final class EvalAssistant {
 
     private static String safeMessage(RuntimeException e) { return e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage(); }
 
+    private static Map<String,Object> profileForAssistant(CandidateProfile profile) {
+        Map<String,Object> view = new LinkedHashMap<>();
+        view.put("id", profile.getId());
+        view.put("fullName", profile.getFullName());
+        view.put("location", profile.getLocation());
+        view.put("summary", profile.getSummary());
+        view.put("skills", profile.getSkills());
+        view.put("education", profile.getEducation());
+        view.put("experience", profile.getExperience());
+        view.put("baseResumeId", profile.getBaseResumeId());
+        return view;
+    }
+
     private static boolean clearlyRequestsUpdate(String input) {
         String text = input.toLowerCase(Locale.ROOT);
         return text.matches("(?s).*\\b(update|change|mark|set|record)\\b.*\\b(application|status|applied|interview|offer|rejected|withdrawn)\\b.*")
@@ -184,7 +207,70 @@ final class EvalAssistant {
         return r;
     }
 
-    private static List<ToolDefinition> toolDefinitions() {
+    private FeatureRequest prepareRequest(Map<String,Object> modelArgs) {
+        Map<String,Object> safe = new LinkedHashMap<>(modelArgs);
+        safe.remove("deadline");
+        LocalDate deadline = deadlineStatedByUser();
+        if (deadline == null) {
+            String jobId = Objects.toString(safe.getOrDefault("jobId", "J1"), "J1");
+            FeatureResult jobResult = facade.execute(FeatureRequest.of(Operation.GET_JOB).with("jobId", jobId));
+            if (!jobResult.isOk()) throw new careerpilot.common.ValidationException("Could not read the saved job deadline: " + jobResult.error());
+            deadline = jobResult.payload(careerpilot.domain.JobPosting.class).getDeadline();
+        }
+        if (deadline != null) safe.put("deadline", deadline.toString());
+
+        safe.remove("minutes");
+        Integer minutes = minutesStatedByUser();
+        if (minutes != null) safe.put("minutes", minutes);
+
+        safe.remove("preferences");
+        String preferences = preferencesStatedByUser();
+        if (preferences != null) safe.put("preferences", preferences);
+        return request(Operation.PREPARE_APPLICATION, safe, "profileId", "jobId", "minutes", "deadline", "preferences");
+    }
+
+    private LocalDate deadlineStatedByUser() {
+        Pattern date = Pattern.compile("(?i)\\b(?:\\d{4}-\\d{2}-\\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?[,]?\\s+\\d{4})\\b");
+        Pattern cue = Pattern.compile("(?i)\\b(deadline|due|by|before|no later than|apply by|apply before)\\b");
+        for (Message message : history) {
+            if (!"user".equals(message.role()) || message.content() == null) continue;
+            Matcher matcher = date.matcher(message.content());
+            while (matcher.find()) {
+                String prefix = message.content().substring(Math.max(0, matcher.start() - 50), matcher.start());
+                if (!cue.matcher(prefix).find()) continue;
+                String value = matcher.group().replaceAll("(?i)(\\d{1,2})(st|nd|rd|th)", "$1").replace(".", "").replace(",", "").replaceAll("\\s+", " ").trim();
+                try { return LocalDate.parse(value); } catch (DateTimeParseException ignored) { }
+                for (String format : List.of("MMMM d yyyy", "MMM d yyyy", "MMMM d, yyyy", "MMM d, yyyy")) {
+                    try { return LocalDate.parse(value, DateTimeFormatter.ofPattern(format, Locale.ENGLISH)); }
+                    catch (DateTimeParseException ignored) { }
+                }
+            }
+        }
+        return null;
+    }
+
+    private Integer minutesStatedByUser() {
+        Pattern pattern = Pattern.compile("(?i)\\b(\\d{1,4})\\s*(?:minutes?|mins?)\\b");
+        for (Message message : history) {
+            if (!"user".equals(message.role()) || message.content() == null) continue;
+            Matcher matcher = pattern.matcher(message.content());
+            if (matcher.find()) {
+                try { return Integer.parseInt(matcher.group(1)); } catch (NumberFormatException ignored) { }
+            }
+        }
+        return null;
+    }
+
+    private String preferencesStatedByUser() {
+        List<String> stated = new ArrayList<>();
+        Pattern cue = Pattern.compile("(?i)\\b(prefer|preference|focus on|avoid|prioritize|prioritise|emphasize|emphasise)\\b");
+        for (Message message : history) {
+            if ("user".equals(message.role()) && message.content() != null && cue.matcher(message.content()).find()) stated.add(message.content());
+        }
+        return stated.isEmpty() ? null : String.join("\n", stated);
+    }
+
+    static List<ToolDefinition> toolDefinitions() {
         List<ToolDefinition> out = new ArrayList<>();
         out.add(def("get_profile", "Read the confirmed candidate profile. Optional profileId defaults to the current profile.", Map.of("profileId", str()), List.of()));
         out.add(def("list_jobs", "List saved job postings.", Map.of(), List.of()));
@@ -192,17 +278,21 @@ final class EvalAssistant {
         out.add(def("analyze_fit", "Analyze profile evidence against job requirements.", pair(), List.of("profileId", "jobId")));
         out.add(def("skill_gaps", "Identify unsupported or partial job requirements and next steps.", pair(), List.of("profileId", "jobId")));
         out.add(def("tailor_resume", "Create an evidence-checked, unsaved tailored resume preview.", pair(), List.of("profileId", "jobId")));
-        out.add(def("draft_cover_letter", "Create an evidence-checked, unsaved cover-letter preview.", object(Map.of("profileId",str(),"jobId",str(),"tone",str(),"motivation",str())), List.of("profileId","jobId")));
-        out.add(def("interview_questions", "Generate a validated preview of interview questions tied to job requirements; does not save.", object(Map.of("profileId",str(),"jobId",str(),"count",integer(),"focus",str())), List.of("profileId","jobId")));
-        out.add(def("update_application", "Update application tracking only when the user clearly asks. Fields status, notes, deadline, appliedOn, expectedRevision.", object(Map.of("jobId",str(),"status",str(),"notes",str(),"deadline",str(),"appliedOn",str(),"expectedRevision",integer())), List.of("jobId")));
-        out.add(def("prepare_application", "Run CareerPilot's existing preparation agent and return its validated plan preview; it is not saved.", object(Map.of("profileId",str(),"jobId",str(),"minutes",integer(),"deadline",str(),"preferences",str())), List.of("profileId","jobId")));
+        out.add(def("draft_cover_letter", "Create an evidence-checked, unsaved cover-letter preview.", Map.of("profileId",str(),"jobId",str(),"tone",str(),"motivation",str()), List.of("profileId","jobId")));
+        out.add(def("interview_questions", "Generate a validated preview of interview questions tied to job requirements; does not save.", Map.of("profileId",str(),"jobId",str(),"count",integer(),"focus",str()), List.of("profileId","jobId")));
+        out.add(def("update_application", "Update application tracking only when the user clearly asks. Fields status, notes, deadline, appliedOn, expectedRevision.", Map.of("jobId",str(),"status",str(),"notes",str(),"deadline",str(),"appliedOn",str(),"expectedRevision",integer()), List.of("jobId")));
+        out.add(def("prepare_application", "Run CareerPilot's existing preparation agent and return its validated plan preview; it is not saved. Pass deadline, minutes, and preferences only if the user explicitly stated them in this conversation; never invent them. If no deadline was stated, omit it so CareerPilot uses the saved job deadline.", Map.of("profileId",str(),"jobId",str(),"minutes",integer(),"deadline",str(),"preferences",str()), List.of("profileId","jobId")));
         out.add(def("save_plan", "Save the most recent validated preparation plan only when the user clearly asks to save it.", Map.of(), List.of()));
         return List.copyOf(out);
     }
-    private static ToolDefinition def(String n,String d,Map<String,Object> p,List<String> required){ return new ToolDefinition(n,d,object(p,required)); }
-    private static Map<String,Object> pair(){return object(Map.of("profileId",str(),"jobId",str()),List.of("profileId","jobId"));}
-    private static Map<String,Object> object(Map<String,Object> props){return object(props,List.of());}
-    private static Map<String,Object> object(Map<String,Object> props,List<String> required){Map<String,Object> m=new LinkedHashMap<>();m.put("type","object");m.put("properties",props);if(!required.isEmpty())m.put("required",required);return m;}
+    private static ToolDefinition def(String n,String d,Map<String,Object> properties,List<String> required){
+        Map<String,Object> schema = new LinkedHashMap<>();
+        schema.put("type", "object");
+        schema.put("properties", properties);
+        if (!required.isEmpty()) schema.put("required", required);
+        return new ToolDefinition(n, d, schema);
+    }
+    private static Map<String,Object> pair(){return Map.of("profileId",str(),"jobId",str());}
     private static Map<String,Object> str(){return Map.of("type","string");}
     private static Map<String,Object> integer(){return Map.of("type","integer");}
 }

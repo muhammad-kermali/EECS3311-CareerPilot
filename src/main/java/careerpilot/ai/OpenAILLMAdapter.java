@@ -28,7 +28,7 @@ public class OpenAILLMAdapter implements LLMClient {
     @Override
     public LLMResponse generate(LLMRequest request) {
         String body = toProviderJson(request);
-        String raw = provider.post("/chat/completions", body);
+        String raw = provider.post("/chat/completions", body, request.timeout());
         return fromProviderJson(raw);
     }
 

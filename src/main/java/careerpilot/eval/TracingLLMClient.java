@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.Scope;
+import java.io.PrintStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,25 +16,56 @@ import java.util.Map;
 public final class TracingLLMClient implements LLMClient {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final LLMClient wrapped;
-    public TracingLLMClient(LLMClient wrapped) { this.wrapped = wrapped; }
+    private final PrintStream diagnostics;
+    public TracingLLMClient(LLMClient wrapped) { this(wrapped, System.err); }
+    public TracingLLMClient(LLMClient wrapped, PrintStream diagnostics) { this.wrapped = wrapped; this.diagnostics = diagnostics; }
     @Override public String modelName() { return wrapped.modelName(); }
 
     @Override public LLMResponse generate(LLMRequest request) {
         EvalTrace trace = EvalTrace.current();
-        if (trace == null) return wrapped.generate(request);
-        Span span = trace.tracer().spanBuilder("chat " + request.purpose()).startSpan();
-        span.setAttribute("gen_ai.operation.name", "chat");
-        span.setAttribute("gen_ai.request.model", wrapped.modelName());
-        span.setAttribute("gen_ai.input.messages", messages(request.messages()));
-        try (Scope ignored = span.makeCurrent()) {
+        Span span = trace == null ? null : trace.tracer().spanBuilder("chat " + request.purpose()).startSpan();
+        if (span != null) {
+            span.setAttribute("gen_ai.operation.name", "chat");
+            span.setAttribute("gen_ai.request.model", wrapped.modelName());
+            span.setAttribute("gen_ai.input.messages", messages(request.messages()));
+        }
+        long start = System.nanoTime();
+        String outcome = "OK";
+        try (Scope ignored = span == null ? null : span.makeCurrent()) {
             LLMResponse response = wrapped.generate(request);
-            span.setAttribute("gen_ai.output.messages", output(response));
-            span.setStatus(StatusCode.OK);
+            if (span != null) { span.setAttribute("gen_ai.output.messages", output(response)); span.setStatus(StatusCode.OK); }
             return response;
         } catch (RuntimeException e) {
-            span.setStatus(StatusCode.ERROR);
+            String description = errorDescription(e, request);
+            outcome = "ERROR error_type=" + e.getClass().getSimpleName()
+                    + (e instanceof LLMException le && le.httpStatus() != null ? " http_status=" + le.httpStatus() : "")
+                    + (e instanceof LLMException ? " message=\"" + oneLine(description) + "\"" : "");
+            if (span != null) {
+                span.setAttribute("error.type", e.getClass().getSimpleName());
+                span.setStatus(StatusCode.ERROR, description);
+                span.recordException(new RuntimeException(description));
+            }
             throw e;
-        } finally { span.end(); }
+        } finally {
+            long elapsed = Duration.ofNanos(System.nanoTime() - start).toMillis();
+            diagnostics.println("LLM attempt purpose=" + oneLine(request.purpose()) + " duration_ms=" + elapsed + " outcome=" + outcome);
+            if (span != null) span.end();
+        }
+    }
+
+    private static String errorDescription(RuntimeException error, LLMRequest request) {
+        if (!(error instanceof LLMException)) return error.getClass().getSimpleName();
+        String text = error.getMessage() == null ? "LLM call failed" : error.getMessage();
+        for (Message message : request.messages()) {
+            if (message.content() != null && !message.content().isEmpty()) text = text.replace(message.content(), "[message redacted]");
+        }
+        return oneLine(text);
+    }
+
+    private static String oneLine(String value) {
+        if (value == null) return "";
+        String clean = value.replaceAll("[\\r\\n\\t]", " ").replaceAll("\\s{2,}", " ").trim();
+        return clean.length() > 300 ? clean.substring(0, 300) + "..." : clean;
     }
 
     private static String messages(List<Message> messages) {

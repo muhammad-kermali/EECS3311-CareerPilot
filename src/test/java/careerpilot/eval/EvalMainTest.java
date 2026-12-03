@@ -10,6 +10,8 @@ import java.io.*;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
@@ -92,9 +94,39 @@ class EvalMainTest {
         assertFalse(stderr.toString(StandardCharsets.UTF_8).contains("telemetry settings were invalid"));
     }
 
+    @Test void timedOutModelAttemptsEndAndExportSpansBeforeTimeoutReply() throws Exception {
+        ByteArrayOutputStream diagnosticBytes = new ByteArrayOutputStream();
+        PrintStream diagnostics = new PrintStream(diagnosticBytes, true, StandardCharsets.UTF_8);
+        HangingLLM hanging = new HangingLLM();
+        LLMClient bounded = new DeadlineLLMClient(new TracingLLMClient(hanging, diagnostics), Duration.ofMillis(80));
+        EvalAssistant assistant = assistant(new CareerAssistantFacade(new ServiceSet(null,null,null,null,null,null,null,null), "fake"), bounded);
+        try (Receiver receiver = new Receiver()) {
+            String request = line("timeout", "PRIVATE_PROMPT_MARKER");
+            ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+            ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+            long started = System.nanoTime();
+            int status = EvalMain.loop(assistant, bytes(request), new PrintStream(stdout), new PrintStream(stderr));
+            long elapsedMillis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            assertEquals(0, status);
+            assertTrue(elapsedMillis < 2_000, "the bounded fake request should return promptly");
+            JSONObject response = new JSONObject(stdout.toString(StandardCharsets.UTF_8).strip());
+            assertTrue(response.getString("output").contains("timed out"));
+            assertTrue(response.getBoolean("telemetry_export_ok"));
+            assertEquals(2, hanging.calls.get(), "one retry is allowed when enough input time remains");
+            assertTrue(receiver.exportCount.get() > 0, "both completed error spans must be exported before the reply");
+            String diag = diagnosticBytes.toString(StandardCharsets.UTF_8);
+            assertEquals(2, diag.lines().count());
+            assertTrue(diag.contains("purpose=eval.assistant"));
+            assertTrue(diag.contains("duration_ms="));
+            assertTrue(diag.contains("outcome=ERROR error_type=LLMException"));
+            assertFalse(diag.contains("PRIVATE_PROMPT_MARKER"));
+        }
+    }
+
     private static EvalAssistant assistant(FakeLLM llm) {
         return new EvalAssistant(new CareerAssistantFacade(new ServiceSet(null,null,null,null,null,null,null,null), "fake"), llm);
     }
+    private static EvalAssistant assistant(CareerAssistantFacade facade, LLMClient llm) { return new EvalAssistant(facade, llm); }
     private static ByteArrayInputStream bytes(String s) { return new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)); }
     private static String line(String id, String input) {
         return new JSONObject().put("id", id).put("input", input).put("otlp", new JSONObject()
@@ -116,12 +148,25 @@ class EvalMainTest {
         }
     }
 
+    private static final class HangingLLM implements LLMClient {
+        final AtomicInteger calls = new AtomicInteger();
+        public String modelName() { return "fake-hanging-model"; }
+        public LLMResponse generate(LLMRequest request) {
+            calls.incrementAndGet();
+            long wait = Math.max(1, request.timeout().toMillis()) + 20;
+            try { Thread.sleep(wait); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            throw new LLMException("The AI service timed out after " + request.timeout().toMillis() + " milliseconds", true);
+        }
+    }
+
     private static final class Receiver implements AutoCloseable {
         static String endpoint;
         private final HttpServer server;
+        final AtomicInteger exportCount = new AtomicInteger();
         Receiver() throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            server.createContext("/v1/traces", exchange -> { exchange.getRequestBody().readAllBytes(); exchange.sendResponseHeaders(200, -1); exchange.close(); });
+            server.createContext("/v1/traces", exchange -> { exchange.getRequestBody().readAllBytes(); exportCount.incrementAndGet(); exchange.sendResponseHeaders(200, -1); exchange.close(); });
             server.start(); endpoint = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/traces";
         }
         public void close() { server.stop(0); }

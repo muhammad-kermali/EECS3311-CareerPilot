@@ -28,11 +28,10 @@ public final class EvalMain {
             EvalSeed.install(workspace);
             Clock clock = Clock.systemDefaultZone();
             LLMClient raw = config.hasApiKey()
-                    ? new OpenAILLMAdapter(new ProviderClient(config.baseUrl(), config.apiKey(), Duration.ofSeconds(40)), config.model())
+                    ? new OpenAILLMAdapter(new ProviderClient(config.baseUrl(), config.apiKey(), Duration.ofSeconds(30)), config.model())
                     : new UnconfiguredLLMClient();
             LLMClient traced = new TracingLLMClient(raw);
-            LLMClient retried = new RetryingLLMClient(traced, 1, Duration.ofSeconds(1));
-            LLMClient bounded = new DeadlineLLMClient(retried, Duration.ofSeconds(40).toMillis());
+            LLMClient bounded = new DeadlineLLMClient(traced, Duration.ofSeconds(30));
             CareerAssistantFacade facade = AppFactory.create(new JsonWorkspaceRepository(workspace, clock), bounded, clock, Duration.ofSeconds(90));
             EvalAssistant assistant = new EvalAssistant(facade, bounded);
             return loop(assistant);
