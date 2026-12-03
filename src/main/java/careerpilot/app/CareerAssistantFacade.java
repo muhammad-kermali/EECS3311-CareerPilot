@@ -65,6 +65,7 @@ public class CareerAssistantFacade {
             case SAVE_DRAFT -> services.documents().saveDraft(r.object("draft", Document.class));
             case LIST_DOCUMENTS -> services.documents().listDocuments(r.str("jobId"));
             case GENERATE_QUESTIONS -> services.interviews().generateQuestions(profileId(r), r.required("jobId"), r.integer("count", 8), r.str("focus"));
+            case PREVIEW_QUESTIONS -> services.interviews().previewQuestions(profileId(r), r.required("jobId"), r.integer("count", 8), r.str("focus"));
             case LIST_QUESTION_SETS -> services.interviews().listQuestionSets(r.str("jobId"));
             case START_INTERVIEW -> services.interviews().startInterview(r.required("questionSetId"));
             case CURRENT_QUESTION -> services.interviews().currentQuestion(services.interviews().getSession(r.required("sessionId")));

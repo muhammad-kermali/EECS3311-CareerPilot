@@ -112,7 +112,7 @@ public final class LaunchOptions {
                   task: prepare-application   (or fit, gaps, tailor-resume, cover-letter, interview-questions)
                   resume: samples/resume-jordan-lee.pdf      (optional if a profile is already saved)
                   job: samples/job-northwind-junior-dev.txt   (or job-id: J1 for a saved job)
-                  minutes: 180          deadline: 2026-11-30      preferences: ...   (prepare-application)
+                  minutes: 180          deadline: 2027-01-31      preferences: ...   (prepare-application)
                   tone: professional    motivation: ...                              (cover-letter)
                   count: 5              focus: mixed                                 (interview-questions)
                   save: yes|no          (default yes: saves results that pass validation)

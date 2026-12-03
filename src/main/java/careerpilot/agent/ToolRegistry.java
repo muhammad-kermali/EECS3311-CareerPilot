@@ -7,6 +7,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import careerpilot.eval.EvalTrace;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
 
 /**
  * Invoker role. Checks the tool name, the arguments and the run's scope before binding an
@@ -30,6 +33,21 @@ public class ToolRegistry {
     public List<String> names() { return new ArrayList<>(tools.keySet()); }
 
     public ToolResult executeTool(String name, String argumentsJson, String callId, RunContext context) {
+        EvalTrace trace = EvalTrace.current();
+        if (trace == null) return executeToolUnchecked(name, argumentsJson, callId, context);
+        Span span = trace.toolSpan(name, argumentsJson);
+        try {
+            ToolResult result = executeToolUnchecked(name, argumentsJson, callId, context);
+            span.setAttribute("gen_ai.tool.call.result", result.toJson());
+            span.setStatus(result.success() ? StatusCode.OK : StatusCode.ERROR);
+            return result;
+        } catch (RuntimeException e) {
+            span.setStatus(StatusCode.ERROR);
+            throw e;
+        } finally { span.end(); }
+    }
+
+    private ToolResult executeToolUnchecked(String name, String argumentsJson, String callId, RunContext context) {
         AgentTool tool = tools.get(name);
         if (tool == null) return ToolResult.rejected(callId, name, "unknown tool '" + name + "'. Available tools: " + tools.keySet());
         Map<String, Object> values;

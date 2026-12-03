@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 class JobServiceDeadlineTest {
     @Test
     void detectsCommonDeadlinePhrases() {
-        assertEquals(LocalDate.of(2026, 11, 30), JobService.detectDeadline("Apply by November 30, 2026."));
+        assertEquals(LocalDate.of(2027, 1, 31), JobService.detectDeadline("Apply by January 31, 2027."));
         assertEquals(LocalDate.of(2026, 12, 5), JobService.detectDeadline("Closing date: 2026-12-05"));
         assertEquals(LocalDate.of(2026, 12, 1), JobService.detectDeadline("Applications close Dec. 1, 2026"));
     }

@@ -19,3 +19,8 @@ __MACOSX/
 .idea/
 *.iml
 .vscode/
+
+kuma/results/
+kuma/.venv/
+kuma/my-agent.jar
+kuma/java-example/target/

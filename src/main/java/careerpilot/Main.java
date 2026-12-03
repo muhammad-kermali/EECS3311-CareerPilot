@@ -27,6 +27,9 @@ public final class Main {
 
     public static void main(String[] args) {
         PDFBOX_LOG.setLevel(java.util.logging.Level.SEVERE);
+        if (args.length == 1 && args[0].equals("--eval-session")) {
+            System.exit(careerpilot.eval.EvalMain.run());
+        }
         int code = run(args);
         if (code >= 0) System.exit(code); // -1 means the GUI is open and keeps the program running
     }

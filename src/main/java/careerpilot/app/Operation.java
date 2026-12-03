@@ -19,6 +19,7 @@ public enum Operation {
     SAVE_DRAFT,           // F06/F07 save
     LIST_DOCUMENTS,
     GENERATE_QUESTIONS,   // F08
+    PREVIEW_QUESTIONS,
     LIST_QUESTION_SETS,
     START_INTERVIEW,      // F09
     CURRENT_QUESTION,     // F09

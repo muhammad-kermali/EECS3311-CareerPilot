@@ -1,0 +1,17 @@
+{
+  "id":"J1","revision":1,"createdAt":"2026-12-03T00:00:00Z","updatedAt":"2026-12-03T00:00:00Z",
+  "title":"Junior Software Developer","company":"Northwind Analytics","url":null,"deadline":"2027-01-31","reviewed":true,
+  "sourceText":"Junior Software Developer - Northwind Analytics (Toronto, hybrid)\n\nAbout the role\nNorthwind Analytics builds dashboards that help retailers understand their sales. You will join a small team that ships features every two weeks.\n\nWhat you will do\n- Build and maintain REST APIs in Java and Spring Boot\n- Write automated tests and take part in code reviews\n- Work with product managers to turn requirements into features\n\nWhat we are looking for\n- Experience building REST APIs with Java\n- Solid understanding of SQL and relational databases\n- Experience writing unit tests (JUnit or similar)\n- Familiarity with Git and collaborative development\n- Strong communication skills and the ability to explain technical ideas\n\nNice to have\n- Experience with Docker or Kubernetes is an asset\n- Exposure to cloud platforms such as AWS is a bonus\n\nApply by January 31, 2027.",
+  "requirements":[
+    {"id":"REQ1","text":"Build and maintain REST APIs in Java and Spring Boot","category":"technical","priority":"required","sourceSpan":"Build and maintain REST APIs in Java and Spring Boot"},
+    {"id":"REQ2","text":"Write automated tests and take part in code reviews","category":"experience","priority":"required","sourceSpan":"Write automated tests and take part in code reviews"},
+    {"id":"REQ3","text":"Work with product managers to turn requirements into features","category":"experience","priority":"required","sourceSpan":"Work with product managers to turn requirements into features"},
+    {"id":"REQ4","text":"Experience building REST APIs with Java","category":"experience","priority":"required","sourceSpan":"Experience building REST APIs with Java"},
+    {"id":"REQ5","text":"Solid understanding of SQL and relational databases","category":"technical","priority":"required","sourceSpan":"Solid understanding of SQL and relational databases"},
+    {"id":"REQ6","text":"Experience writing unit tests (JUnit or similar)","category":"experience","priority":"required","sourceSpan":"Experience writing unit tests (JUnit or similar)"},
+    {"id":"REQ7","text":"Familiarity with Git and collaborative development","category":"experience","priority":"required","sourceSpan":"Familiarity with Git and collaborative development"},
+    {"id":"REQ8","text":"Strong communication skills and the ability to explain technical ideas","category":"soft-skill","priority":"required","sourceSpan":"Strong communication skills and the ability to explain technical ideas"},
+    {"id":"REQ9","text":"Experience with Docker or Kubernetes is an asset","category":"technical","priority":"preferred","sourceSpan":"Experience with Docker or Kubernetes is an asset"},
+    {"id":"REQ10","text":"Exposure to cloud platforms such as AWS is a bonus","category":"technical","priority":"preferred","sourceSpan":"Exposure to cloud platforms such as AWS is a bonus"}
+  ]
+}

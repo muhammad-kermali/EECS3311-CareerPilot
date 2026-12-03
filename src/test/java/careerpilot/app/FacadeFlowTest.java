@@ -70,9 +70,9 @@ class FacadeFlowTest {
         ok(FeatureRequest.of(Operation.CONFIRM_PROFILE).with("preview", preview));
 
         llm.thenText(JOB_JSON);
-        JobPreview job = ok(FeatureRequest.of(Operation.ANALYZE_JOB).with("text", "We build REST APIs in Java. Docker is an asset. Apply by November 30, 2026."))
+        JobPreview job = ok(FeatureRequest.of(Operation.ANALYZE_JOB).with("text", "We build REST APIs in Java. Docker is an asset. Apply by January 31, 2027."))
                 .payload(JobPreview.class);
-        assertEquals(java.time.LocalDate.of(2026, 11, 30), job.job().getDeadline());
+        assertEquals(java.time.LocalDate.of(2027, 1, 31), job.job().getDeadline());
         ok(FeatureRequest.of(Operation.SAVE_JOB).with("job", job.job()));
     }
 

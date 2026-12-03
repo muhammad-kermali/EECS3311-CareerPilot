@@ -1,0 +1,12 @@
+{
+  "id": "P1", "revision": 1, "createdAt": "2026-12-03T00:00:00Z", "updatedAt": "2026-12-03T00:00:00Z",
+  "fullName": "Jordan Lee", "email": "jordan.lee@example.com", "phone": "416-555-0142", "location": "Toronto, ON",
+  "summary": "Computer science student who builds reliable web applications and enjoys working with data.",
+  "skills": ["Java", "Python", "SQL", "JavaScript", "React", "Node.js", "Spring Boot", "JUnit", "Git", "AWS"],
+  "education": [{"id":"D1","school":"York University","credential":"Bachelor of Science in Computer Science","start":"2022-09","end":"Present"}],
+  "experience": [
+    {"id":"E1","title":"Software Developer Intern","organization":"Maple Leaf Logistics","start":"2025-05","end":"2025-08","bullets":["Built a Java Spring Boot REST API for shipment tracking used by 3 internal teams","Wrote JUnit tests that raised code coverage from 55% to 80%","Reduced report generation time by 40% by rewriting slow SQL queries"]},
+    {"id":"E2","title":"Teaching Assistant","organization":"York University","start":"2024-09","end":"2025-04","bullets":["Led weekly labs for 30 students in an introductory programming course","Explained object-oriented design and debugging techniques"]}
+  ],
+  "baseResumeId": "R1"
+}

@@ -40,6 +40,15 @@ public class InterviewService {
     }
 
     public QuestionSet generateQuestions(String profileId, String jobId, int count, String focus) {
+        return repo.save(createQuestions(profileId, jobId, count, focus));
+    }
+
+    /** Builds the same validated questions without persisting them, for preview-only flows. */
+    public QuestionSet previewQuestions(String profileId, String jobId, int count, String focus) {
+        return createQuestions(profileId, jobId, count, focus);
+    }
+
+    private QuestionSet createQuestions(String profileId, String jobId, int count, String focus) {
         if (count < 1 || count > 20) throw new ValidationException("Question count must be between 1 and 20");
         String f = focus == null || focus.isBlank() ? "mixed" : focus.trim().toLowerCase(Locale.ROOT).replace("behavioral", "behavioural");
         if (!FOCUSES.contains(f)) throw new ValidationException("Focus must be one of " + FOCUSES);
@@ -51,7 +60,7 @@ public class InterviewService {
                 + "\nExperience: " + profile.getExperience().stream().map(e -> e.describe()).toList() + "\n</profile>";
         LLMRequest req = LLMRequest.json("interview.questions", Prompts.questionSystem(), user).withTemperature(0.6);
         List<InterviewQuestion> questions = ai.generate(req, json -> parseQuestions(json, job, count));
-        return repo.save(new QuestionSet(profileId, jobId, f, questions));
+        return new QuestionSet(profileId, jobId, f, questions);
     }
 
     private List<InterviewQuestion> parseQuestions(JsonNode json, JobPosting job, int count) throws OutputFormatException {

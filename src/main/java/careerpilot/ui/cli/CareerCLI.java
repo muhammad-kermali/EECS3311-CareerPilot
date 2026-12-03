@@ -510,7 +510,7 @@ public class CareerCLI {
                   resume import --file resume.pdf [--yes]                 F01 import resume and extract profile
                   profile show | profile edit [--name --email --phone --location --summary
                                  --add-skill a,b --remove-skill c --entry E1 --start 2024-05 --end Present]   F02
-                  job import --file posting.txt | --text "..." [--company --url --deadline 2026-11-30] [--yes]   F03
+                  job import --file posting.txt | --text "..." [--company --url --deadline 2027-01-31] [--yes]   F03
                   job list | job show --job J1
                   job fit --job J1                                        F04 fit analysis with evidence
                   job gaps --job J1                                       F05 gaps and next steps
@@ -521,9 +521,9 @@ public class CareerCLI {
                   interview sets [--job J1]
                   interview start --questions Q1 | interview resume --session S1   F09 mock interview
                   interview answer --session S1 --text "..." | interview retry --session S1 | interview pause --session S1
-                  application update --job J1 [--status applied] [--deadline 2026-11-30] [--notes "..."] [--applied-on 2026-11-02]   F10
+                  application update --job J1 [--status applied] [--deadline 2027-01-31] [--notes "..."] [--applied-on 2026-11-02]   F10
                   application list [--status applied] [--overdue]
-                  plan prepare --job J1 [--minutes 120] [--deadline 2026-11-30] [--preferences "..."] [--yes]   F11 agent
+                  plan prepare --job J1 [--minutes 120] [--deadline 2027-01-31] [--preferences "..."] [--yes]   F11 agent
                   export --job J1 --out ./J1-package [--format markdown|text] [--no-resume --no-letter --no-plan]   F12
                 """);
     }

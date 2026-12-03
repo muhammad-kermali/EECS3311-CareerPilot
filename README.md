@@ -51,7 +51,7 @@ task: prepare-application
 resume: samples/resume-jordan-lee.pdf
 job: samples/job-northwind-junior-dev.txt
 minutes: 180
-deadline: 2026-11-30
+deadline: 2027-01-31
 preferences: focus on backend Java work
 ```
 
