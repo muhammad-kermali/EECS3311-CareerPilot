@@ -31,5 +31,7 @@ public enum Operation {
     LIST_APPLICATIONS,    // F10
     PREPARE_APPLICATION,  // F11 agent preview
     SAVE_PLAN,            // F11 save
+    LIST_PLANS,           // Eval read-only saved plan lookup
+    GET_PLAN,             // Eval read-only saved plan lookup
     EXPORT_PACKAGE        // F12
 }

@@ -78,6 +78,8 @@ public class CareerAssistantFacade {
             case LIST_APPLICATIONS -> services.applications().listApplications(r.str("status"), r.flag("overdueOnly", false));
             case PREPARE_APPLICATION -> services.plans().prepareApplication(profileId(r), r.required("jobId"), constraints(r));
             case SAVE_PLAN -> services.plans().savePlan(r.object("plan", PreparationPlan.class), constraints(r));
+            case LIST_PLANS -> services.plans().listSavedPlans(r.str("jobId"));
+            case GET_PLAN -> services.plans().getSavedPlan(r.required("planId"));
             case EXPORT_PACKAGE -> services.export().exportPackage(new Selection(r.required("jobId"), r.str("resumeId"), r.str("letterId"),
                     r.str("planId"), r.flag("includeResume", true), r.flag("includeLetter", true), r.flag("includePlan", true)),
                     r.str("format"), Path.of(r.required("out")));

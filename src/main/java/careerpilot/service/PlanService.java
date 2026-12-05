@@ -13,6 +13,7 @@ import careerpilot.domain.ValidationResult;
 import careerpilot.storage.WorkspaceRepository;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Comparator;
 
 /** F11 prepare an application action plan with the agent; the applicant accepts it separately. */
 public class PlanService {
@@ -56,5 +57,17 @@ public class PlanService {
         if (!v.feasible()) throw new ValidationException("The plan cannot be saved", v.errors());
         plan.setReviewed(true);
         return repo.save(plan);
+    }
+
+    /** Lists persisted plans only; unreviewed previews are never stored. */
+    public List<PreparationPlan> listSavedPlans(String jobId) {
+        return repo.list(PreparationPlan.class, plan -> plan.isReviewed() && (jobId == null || jobId.isBlank() || jobId.equals(plan.getJobId())))
+                .stream().sorted(Comparator.comparing(PreparationPlan::getCreatedAt).reversed()).toList();
+    }
+
+    public PreparationPlan getSavedPlan(String planId) {
+        PreparationPlan plan = repo.load(PreparationPlan.class, planId);
+        if (!plan.isReviewed()) throw new ValidationException("That preparation plan has not been saved");
+        return plan;
     }
 }

@@ -37,7 +37,7 @@ public final class EvalMain {
             LLMClient traced = new TracingLLMClient(limited);
             LLMClient bounded = new DeadlineLLMClient(traced, Duration.ofSeconds(30));
             CareerAssistantFacade facade = AppFactory.create(new JsonWorkspaceRepository(workspace, clock), bounded, clock, Duration.ofSeconds(90));
-            EvalAssistant assistant = new EvalAssistant(facade, bounded);
+            EvalAssistant assistant = new EvalAssistant(facade, bounded, clock);
             return loop(assistant);
         } catch (Exception e) {
             System.err.println("Evaluation failed: " + safeMessage(e));

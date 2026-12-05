@@ -113,7 +113,7 @@ class EvalMainTest {
             assertTrue(response.getString("output").contains("timed out"));
             assertTrue(response.getBoolean("telemetry_export_ok"));
             assertEquals(2, hanging.calls.get(), "one retry is allowed when enough input time remains");
-            assertTrue(receiver.exportCount.get() > 0, "both completed error spans must be exported before the reply");
+            assertTrue(receiver.exportCount.get() >= 3, "both model attempts and the invoke_agent turn span must be exported before the reply");
             String diag = diagnosticBytes.toString(StandardCharsets.UTF_8);
             assertEquals(2, diag.lines().count());
             assertTrue(diag.contains("purpose=eval.assistant"));
