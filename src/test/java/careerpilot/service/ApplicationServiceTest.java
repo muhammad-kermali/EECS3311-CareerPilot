@@ -50,4 +50,12 @@ class ApplicationServiceTest {
         assertThrows(ValidationException.class, () -> service.updateApplication(jobId, new ApplicationChanges(null, null, "30/11/2026", null), null));
         assertThrows(ValidationException.class, () -> service.updateApplication(jobId, new ApplicationChanges(null, null, null, "2027-01-01"), null));
     }
+
+    @Test
+    void deadlineTodayIsNotOverdueButYesterdayIs() {
+        service.updateApplication(jobId, new ApplicationChanges(null, null, "2026-11-01", null), null);
+        assertTrue(service.listApplications(null, true).isEmpty());
+        service.updateApplication(jobId, new ApplicationChanges(null, null, "2026-10-31", null), null);
+        assertTrue(service.listApplications(null, true).get(0).overdue());
+    }
 }

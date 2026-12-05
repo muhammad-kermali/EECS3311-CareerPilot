@@ -101,7 +101,7 @@ public final class EvalMain {
                 try {
                     out.println(JSON.writeValueAsString(Map.of("id", request.get("id"), "output", answer, "telemetry_export_ok", exported)));
                     out.flush();
-                    if (out.checkError()) { error.println("Evaluation response pipe closed."); return 1; }
+                    if (out.checkError() || output.checkError()) { error.println("Evaluation response pipe closed."); return 1; }
                 } catch (Exception serialization) {
                     error.println("Could not encode evaluation response."); return 1;
                 }

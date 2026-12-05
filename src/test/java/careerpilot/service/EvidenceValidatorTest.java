@@ -2,6 +2,7 @@ package careerpilot.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import careerpilot.domain.CandidateProfile;
 import careerpilot.domain.EvidenceRef;
@@ -52,5 +53,16 @@ class EvidenceValidatorTest {
         assertEquals(List.of("experience:E1:bullet:0", "skill:Java", "experience:E1:bullet:1"),
                 c.valid().stream().map(EvidenceRef::getPath).toList());
         assertEquals(1, c.rejected().size());
+    }
+
+    @Test
+    void nullEmptyAndNonArrayEvidenceAreHandledDeterministically() throws Exception {
+        assertTrue(validator.readEvidence(null, profile).valid().isEmpty());
+        assertTrue(read("[]").valid().isEmpty());
+        assertThrows(careerpilot.ai.OutputFormatException.class,
+                () -> validator.readEvidence(new ObjectMapper().readTree("{}"), profile));
+        EvidenceValidator.Checked blankQuote = read("[{\"path\":\"experience:E1:bullet:0\"}]");
+        assertEquals(1, blankQuote.valid().size());
+        assertTrue(blankQuote.valid().get(0).getQuote().contains("Spring Boot REST API"));
     }
 }

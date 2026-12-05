@@ -10,6 +10,7 @@ import careerpilot.domain.CandidateProfile;
 import careerpilot.domain.JobPosting;
 import careerpilot.testsupport.Fixtures;
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,5 +67,13 @@ class JsonWorkspaceRepositoryTest {
     @Test
     void invalidIdsNeverTouchTheFileSystem() {
         assertTrue(repo.find(JobPosting.class, "../../etc/passwd").isEmpty());
+    }
+
+    @Test
+    void malformedRecordJsonIsReportedAsARepositoryError() throws Exception {
+        Path record = dir.resolve("JobPosting").resolve("J9.json");
+        Files.createDirectories(record.getParent());
+        Files.writeString(record, "{not-json");
+        assertThrows(careerpilot.common.CareerPilotException.class, () -> repo.load(JobPosting.class, "J9"));
     }
 }

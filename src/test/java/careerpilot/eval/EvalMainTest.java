@@ -48,6 +48,47 @@ class EvalMainTest {
         assertEquals(0, llm.calls);
     }
 
+    @Test void malformedProtocolEnvelopeIsRejectedBeforeCallingTheAssistant() {
+        FakeLLM llm = new FakeLLM();
+        EvalAssistant assistant = assistant(llm);
+        for (String invalid : List.of("{\"input\":\"hello\",\"otlp\":{}}", "{\"id\":7,\"input\":\"hello\",\"otlp\":{}}", "{\"id\":\"x\",\"input\":\"hello\",\"otlp\":[]}")) {
+            ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+            ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+            int status = EvalMain.loop(assistant, bytes(invalid + "\n"), new PrintStream(stdout), new PrintStream(stderr));
+            assertEquals(2, status);
+            assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+            assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("Malformed evaluation input"));
+        }
+        assertEquals(0, llm.calls);
+    }
+
+    @Test void inputReadFailureIsReportedAndReturnsNonzero() {
+        FakeLLM llm = new FakeLLM();
+        EvalAssistant assistant = assistant(llm);
+        InputStream broken = new InputStream() {
+            @Override public int read() throws IOException { throw new IOException("input pipe broke"); }
+        };
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int status = EvalMain.loop(assistant, broken, new PrintStream(stdout), new PrintStream(stderr));
+        assertEquals(1, status);
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("Evaluation input failed: input pipe broke"));
+        assertEquals(0, llm.calls);
+    }
+
+    @Test void closedOutputPipeReturnsNonzero() {
+        EvalAssistant assistant = assistant(new FakeLLM());
+        PrintStream closed = new PrintStream(new ByteArrayOutputStream()) {
+            @Override public boolean checkError() { return true; }
+        };
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int status = EvalMain.loop(assistant, bytes("{\"id\":\"pipe\",\"input\":\"hello\",\"otlp\":{}}\n"),
+                closed, new PrintStream(stderr));
+        assertEquals(1, status);
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("response pipe closed"));
+    }
+
     @Test void normalModelErrorReturnsMatchingIdAndContinues() throws Exception {
         FakeLLM llm = new FakeLLM(); llm.failFirst = true;
         EvalAssistant assistant = assistant(llm);

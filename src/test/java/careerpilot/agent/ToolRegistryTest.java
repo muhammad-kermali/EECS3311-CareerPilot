@@ -37,6 +37,8 @@ class ToolRegistryTest {
         assertTrue(registry.executeTool("delete_everything", "{}", "c1", ctx).rejected());
         assertTrue(registry.executeTool("echo", "{}", "c2", ctx).rejected());
         assertTrue(registry.executeTool("echo", "not json", "c3", ctx).rejected());
+        assertTrue(registry.executeTool("echo", "[]", "c3b", ctx).rejected());
+        assertTrue(registry.executeTool("echo", "{\"jobId\":{}}", "c3c", ctx).rejected());
         ToolResult scope = registry.executeTool("echo", "{\"jobId\":\"J2\"}", "c4", ctx);
         assertTrue(scope.rejected());
         assertTrue(scope.error().contains("outside this run's scope"));
