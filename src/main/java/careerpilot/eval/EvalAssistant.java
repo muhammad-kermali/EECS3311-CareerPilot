@@ -28,6 +28,7 @@ final class EvalAssistant {
     private String currentInput = "";
     private PreparationPlan lastPlan;
     private Constraints lastPlanConstraints;
+    private String savedPlanIdThisTurn;
 
     EvalAssistant(CareerAssistantFacade facade, LLMClient llm) { this(facade, llm, Clock.systemDefaultZone()); }
     EvalAssistant(CareerAssistantFacade facade, LLMClient llm, Clock clock) {
@@ -63,12 +64,14 @@ final class EvalAssistant {
     private String answerTurn(String input) {
         int beforeTurn = history.size();
         currentInput = input;
+        savedPlanIdThisTurn = null;
         history.add(Message.user(input));
         try {
             for (int turn = 0; turn < 8; turn++) {
                 LLMResponse response = llm.generate(LLMRequest.chat("eval.assistant", history).withTools(tools));
                 if (response.kind() != ResponseKind.TOOL_CALLS || response.toolCalls().isEmpty()) {
                     String answer = response.content() == null || response.content().isBlank() ? "I couldn't produce a response. Please rephrase your request." : response.content();
+                    answer = includeSavedPlanId(answer);
                     history.add(Message.assistant(answer));
                     return answer;
                 }
@@ -139,6 +142,10 @@ final class EvalAssistant {
             }
             Object payload = result.payload();
             if (result.isOk() && call.name().equals("get_profile") && payload instanceof CandidateProfile profile) payload = profileForAssistant(profile);
+            if (result.isOk() && call.name().equals("save_plan") && payload instanceof PreparationPlan saved) {
+                savedPlanIdThisTurn = saved.getId();
+                payload = Map.of("planId", saved.getId(), "plan", saved);
+            }
             String json = result.isOk() ? JSON.writeValueAsString(Map.of("ok", true, "result", payload == null ? "" : payload, "warnings", result.warnings()))
                     : JSON.writeValueAsString(Map.of("ok", false, "message", result.error()));
             if (call.name().equals("prepare_application") && result.isOk() && result.payload() instanceof PreparationPreview preview
@@ -203,6 +210,11 @@ final class EvalAssistant {
 
     private static String safeMessage(RuntimeException e) { return e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage(); }
 
+    private String includeSavedPlanId(String answer) {
+        if (savedPlanIdThisTurn == null || savedPlanIdThisTurn.isBlank() || answer.contains(savedPlanIdThisTurn)) return answer;
+        return answer + " Saved plan ID: " + savedPlanIdThisTurn + ".";
+    }
+
     private static Map<String,Object> profileForAssistant(CandidateProfile profile) {
         Map<String,Object> view = new LinkedHashMap<>();
         view.put("id", profile.getId());
@@ -255,6 +267,7 @@ final class EvalAssistant {
 
     private Integer minutesStatedByUser() {
         Pattern pattern = Pattern.compile("(?i)\\b(\\d+(?:\\.\\d+)?)\\s*(hours?|hrs?|minutes?|mins?)\\b");
+        Integer latest = null;
         for (Message message : history) {
             if (!"user".equals(message.role()) || message.content() == null) continue;
             Matcher matcher = pattern.matcher(withoutQuotedMaterial(message.content()));
@@ -262,11 +275,11 @@ final class EvalAssistant {
                 try {
                     double amount = Double.parseDouble(matcher.group(1));
                     boolean hours = matcher.group(2).toLowerCase(Locale.ROOT).startsWith("h");
-                    return (int) Math.round(hours ? amount * 60 : amount);
+                    latest = (int) Math.round(hours ? amount * 60 : amount);
                 } catch (NumberFormatException ignored) { }
             }
         }
-        return null;
+        return latest;
     }
 
     private FeatureRequest updateRequest(Map<String,Object> modelArgs) {
@@ -291,6 +304,7 @@ final class EvalAssistant {
 
     private LocalDate dateStatedByUser(Pattern cue) {
         Pattern date = Pattern.compile("(?i)\\b(?:\\d{4}-\\d{2}-\\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?[,]?\\s+\\d{4})\\b");
+        LocalDate latest = null;
         for (Message message : history) {
             if (!"user".equals(message.role()) || message.content() == null) continue;
             String text = withoutQuotedMaterial(message.content());
@@ -299,14 +313,14 @@ final class EvalAssistant {
                 String prefix = text.substring(Math.max(0, matcher.start() - 50), matcher.start());
                 if (!cue.matcher(prefix).find()) continue;
                 String value = matcher.group().replaceAll("(?i)(\\d{1,2})(st|nd|rd|th)", "$1").replace(".", "").replace(",", "").replaceAll("\\s+", " ").trim();
-                try { return LocalDate.parse(value); } catch (DateTimeParseException ignored) { }
+                try { latest = LocalDate.parse(value); continue; } catch (DateTimeParseException ignored) { }
                 for (String format : List.of("MMMM d yyyy", "MMM d yyyy")) {
-                    try { return LocalDate.parse(value, DateTimeFormatter.ofPattern(format, Locale.ENGLISH)); }
+                    try { latest = LocalDate.parse(value, DateTimeFormatter.ofPattern(format, Locale.ENGLISH)); break; }
                     catch (DateTimeParseException ignored) { }
                 }
             }
         }
-        return null;
+        return latest;
     }
 
     private String userMessages() {
@@ -364,6 +378,7 @@ final class EvalAssistant {
                 + "For application tracking, only pass appliedOn or deadline dates the user actually wrote, or today's date when the user explicitly says today. Otherwise ask for the date instead of guessing. "
                 + "Say plainly when the requested action is unsupported. Use saved profile P1 and job J1 when appropriate. Only make a change when the user clearly asks for it. Use save_plan only after a clear save request. "
                 + "Tailored resumes and cover letters are preview-only and cannot be saved; do not claim otherwise. Preparation plans are previews until save_plan succeeds. "
+                + "After save_plan succeeds, always include the exact saved plan ID in your reply. "
                 + "When asked to replay, review, or retrieve a saved plan, use list_saved_plans or get_saved_plan. If no saved plan exists, say so plainly and offer to create one. Do not create a new plan unless asked. "
                 + "Use evidence-backed results from tools and preserve their warnings.";
     }

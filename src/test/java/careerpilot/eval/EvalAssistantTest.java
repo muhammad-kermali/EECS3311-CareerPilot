@@ -76,10 +76,11 @@ class EvalAssistantTest {
         llm.agentReply = LLMResponse.text("{\"status\":\"PLAN\",\"summary\":\"Prepare the application\",\"tasks\":[{\"id\":\"T1\",\"description\":\"Review the API experience\",\"minutes\":30,\"dependsOn\":[]}]}");
         llm.eval.add(tool("save_plan", "{}"));
         llm.eval.add(LLMResponse.text("Saved the validated plan."));
-        assistant(AppFactory.create(repo, llm, Clock.systemUTC()), llm).answer("Prepare and save a plan for this job with 120 minutes available.");
+        String answer = assistant(AppFactory.create(repo, llm, Clock.systemUTC()), llm).answer("Prepare and save a plan for this job with 120 minutes available.");
         List<PreparationPlan> saved = repo.list(PreparationPlan.class, null);
         assertEquals(1, saved.size());
         assertTrue(saved.get(0).isReviewed());
+        assertTrue(answer.contains(saved.get(0).getId()), answer);
 
         var emptyRepo = seededRepository();
         ScriptLLM noPlan = new ScriptLLM();
@@ -139,6 +140,22 @@ class EvalAssistantTest {
         assistant(AppFactory.create(repo, missingTime, Clock.systemUTC()), missingTime).answer("Make a plan for this job.");
         assertEquals(0, missingTime.agentCalls);
         assertTrue(missingTime.captured.get(1).stream().filter(m -> "tool".equals(m.role())).findFirst().orElseThrow().content().contains("how much time"));
+    }
+
+    @Test void preparationUsesMostRecentlyStatedTimeAcrossTurns() throws Exception {
+        var repo = seededRepository();
+        ScriptLLM llm = new ScriptLLM();
+        llm.eval.add(LLMResponse.text("Understood, you have about five hours per week and the earlier deadline."));
+        llm.eval.add(tool("prepare_application", "{\"profileId\":\"P1\",\"jobId\":\"J1\",\"minutes\":300}"));
+        llm.agentReply = LLMResponse.text("{\"status\":\"PLAN\",\"summary\":\"Updated plan\",\"tasks\":[{\"id\":\"T1\",\"description\":\"Review experience\",\"minutes\":30,\"dependsOn\":[]}]}");
+        llm.eval.add(LLMResponse.text("I updated the plan for two hours per week."));
+        EvalAssistant assistant = assistant(AppFactory.create(repo, llm, Clock.systemUTC()), llm);
+        assistant.answer("I can spend 5 hours per week. The initial deadline is December 31, 2026.");
+        assistant.answer("I can only spend 2 hours per week instead of 5, and move the deadline to January 30, 2027. Please update the plan.");
+        String toolResult = llm.captured.get(2).stream().filter(m -> "tool".equals(m.role())).findFirst().orElseThrow().content();
+        assertTrue(toolResult.contains("\"availableMinutes\" : 120"), toolResult);
+        assertTrue(toolResult.contains("\"deadline\" : \"2027-01-30\""), toolResult);
+        assertEquals(120, llm.agentRunMinutes);
     }
 
     @Test void applicationDateUsesClockTodayAndNeverModelInventedDate() throws Exception {
@@ -217,10 +234,17 @@ class EvalAssistantTest {
         int failAt;
         int calls;
         int agentCalls;
+        int agentRunMinutes;
         public String modelName() { return "fake"; }
         public LLMResponse generate(LLMRequest request) {
             calls++;
-            if (request.purpose().equals("agent.step")) { agentCalls++; return agentReply; }
+            if (request.purpose().equals("agent.step")) {
+                agentCalls++;
+                String text = request.messages().get(request.messages().size() - 1).content();
+                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?i)available time: (\\d+) minutes").matcher(text == null ? "" : text);
+                if (matcher.find()) agentRunMinutes = Integer.parseInt(matcher.group(1));
+                return agentReply;
+            }
             captured.add(List.copyOf(request.messages()));
             if (calls == failAt) throw new LLMException("scripted model failure", false);
             LLMResponse result = eval.poll();
