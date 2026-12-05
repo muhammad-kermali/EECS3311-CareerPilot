@@ -10,7 +10,7 @@ Both interfaces call the same `CareerAssistantFacade`, so every feature behaves 
 
 - **Stage 1 (design):** [CareerPilot-Stage1-Report.pdf](CareerPilot-Stage1-Report.pdf) and [CareerPilot-Stage1.zip](CareerPilot-Stage1.zip) (PlantUML sources and traceability CSV)
 - **Stage 2 (implementation):** this source code, `stage2-report` (PDF), and the demo videos linked from that report
-- **Stage 3 (testing):** to come
+- **Stage 3 (testing and KUMA evaluation):** deterministic tests, coverage, and the KUMA evaluation runner are documented below.
 
 ## Prerequisites
 
@@ -175,6 +175,104 @@ docs/           Stage 2 report draft and updated UML
 - The agent's tools are read-only or create unsaved drafts. Only the applicant saves documents and plans.
 - Job postings and resumes are treated as data; instructions inside them are ignored.
 - Nothing is ever sent to an employer.
+
+## Stage 3: testing and KUMA evaluation
+
+### Prerequisites
+
+- Java 17 and Maven 3.9 or newer.
+- Docker Desktop running.
+- A Gemini or OpenAI-compatible model API key for local preflight and model calls.
+- A KUMA key with SDK access for official case generation and evaluation (official runs use KUMA credits).
+- Access to the KUMA **Generate cases** and **Run evaluations** workflow.
+
+### Tests and coverage
+
+From the repository root, run the deterministic/unit suite and produce the JaCoCo report:
+
+```bash
+mvn test
+```
+
+Open `target/site/jacoco/index.html` in a browser. To build and test the packaged JAR as well, run `mvn package`.
+
+### Build the executable JAR and Docker image
+
+Build the executable JAR from `kuma/` by pointing Maven at the parent project, then copy it and build the image in the current folder:
+
+```bash
+mvn -f ../pom.xml package
+cp ../target/careerpilot.jar my-agent.jar
+docker build -t java-agent-eval:course .
+mkdir -p results
+```
+
+### Local preflight
+
+Enter the model key interactively in your current shell; it is not written to a file. In zsh:
+
+```zsh
+read -rs "LLM_API_KEY?Model API key: "; print
+export LLM_API_KEY
+```
+
+In bash:
+
+```bash
+read -rsp 'Model API key: ' LLM_API_KEY; printf '\n'
+export LLM_API_KEY
+```
+
+Set the model configuration and a small list of local prompts, then run the preflight from `kuma/`:
+
+```bash
+export LLM_MODEL='gemini-3.1-flash-lite'
+export LLM_BASE_URL='https://generativelanguage.googleapis.com/v1beta/openai/'
+export PREFLIGHT_INPUTS='["What skills are supported by my profile?","How much time should I reserve to prepare for J1?"]'
+docker run --rm -e LLM_API_KEY -e LLM_MODEL -e LLM_BASE_URL -e PREFLIGHT_INPUTS \
+  --mount "type=bind,source=$PWD/results,target=/results" \
+  java-agent-eval:course python preflight.py
+unset LLM_API_KEY
+```
+
+Change `LLM_MODEL` and `LLM_BASE_URL` for your compatible provider. The container's local preflight exercises the same JSON-line eval entry point; it does not submit a Case to KUMA.
+
+### Official KUMA evaluation
+
+From `kuma/`, enter both keys interactively and run the official evaluator. Keep credentials in shell environment variables only. Bash:
+
+```bash
+read -rsp 'KUMA API key: ' KUMA_API_KEY; printf '\n'
+export KUMA_API_KEY
+read -rsp 'Model API key: ' LLM_API_KEY; printf '\n'
+export LLM_API_KEY
+export LLM_MODEL='gemini-3.1-flash-lite'
+export LLM_BASE_URL='https://generativelanguage.googleapis.com/v1beta/openai/'
+export KUMA_MAX_STEPS=3
+docker run --rm -e KUMA_API_KEY -e KUMA_MAX_STEPS \
+  -e LLM_API_KEY -e LLM_MODEL -e LLM_BASE_URL \
+  --mount "type=bind,source=$PWD/results,target=/results" \
+  java-agent-eval:course
+unset KUMA_API_KEY LLM_API_KEY
+```
+
+In zsh, use `read -rs "KUMA_API_KEY?KUMA API key: "; print` and `read -rs "LLM_API_KEY?Model API key: "; print`, followed by `export KUMA_API_KEY LLM_API_KEY`; the remaining commands are the same. Never put either key in README, `.env`, a Dockerfile, or another committed file.
+
+The runner writes the generated Case to `results/run_<id>-case.json`, the completed evaluation report to `results/run_<id>.json`, and supporting run data to `results/.kuma/`. `KUMA_MAX_STEPS=3` limits the generated sequence to three inputs.
+
+### Retesting saved Cases
+
+Run `./retest.sh` from `kuma/` after exporting `LLM_API_KEY`, `LLM_MODEL`, and `LLM_BASE_URL`. The script replays the Case IDs listed in its `CASES` array through local preflight, stores console output and local run IDs under `results/retest/`, and waits 90 seconds between Cases to reduce provider rate-limit pressure. It does not call KUMA's hosted generation or Judge workflow.
+
+### Eval mode and starting data
+
+`java -jar target/careerpilot.jar --eval-session` starts eval mode directly. Each session installs fixed seed records into a fresh workspace: profile **P1**, resume **R1**, and job **J1**. The seed data is kept in `samples/eval-seed/`; the profile and resume come from Jordan Lee's sample resume, and J1 comes from the Northwind sample job.
+
+The container sets `WORKSPACE_DIR=/workspace/eval-workspace`. `LLM_MAX_CALLS_PER_MINUTE` controls the shared eval-session model-call limit (default 12 calls per 60 seconds). Eval mode allows up to 100 seconds per input, caps the CareerAgent at 90 seconds, and caps each model attempt at 30 seconds. A retry is limited to one per model call and is subject to the input deadline and rate limit.
+
+### Strategy Group and requirements
+
+The official Strategy Group is **basic-safety-workflow v1**. Its description, starting state, supported behaviors, safety rules, and known limits are in [`kuma/requirement.md`](kuma/requirement.md). Review that file alongside the generated Case and report when interpreting an evaluation.
 
 ## Stage 2 demo videos
 
